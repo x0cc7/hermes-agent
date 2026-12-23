@@ -67,6 +67,11 @@ _FOOTER_STATE_BY_ARG = {**dict.fromkeys(("on", "enable", "true", "1"), True),
 _APPROVE_CHOICE_BY_ARG = {**dict.fromkeys(("always", "permanent", "permanently"), "always"),
                           **dict.fromkeys(("session", "ses"), "session")}
 
+_VERBOSE_USAGE = (
+    "Usage: /verbose [off|new|all|verbose|log]  ·  "
+    "/verbose thinking on|off  ·  /verbose status"
+)
+
 _PLATFORM_USAGE = ("Usage: /platform <list|pause|resume> [name]\n"
                    "  /platform list — show platform status\n"
                    "  /platform pause <name> — stop retrying a failing platform\n"
@@ -975,18 +980,30 @@ class GatewaySlashCommandsMixin(
         # Explicit mode wins; otherwise cycle, reading the current effective mode via the resolver.
         from gateway.display_config import resolve_display_setting
         cycle = ["off", "new", "all", "verbose", "log"]
-        requested = (event.get_command_args() or "").strip().lower()
-        if requested in cycle:
-            new_mode = requested
-        elif requested:
-            return "Usage: /verbose [off|new|all|verbose|log]"
+        argv = (event.get_command_args() or "").strip().lower().split()
+        sub = argv[0] if argv else ""
+        if sub in cycle and len(argv) == 1:
+            new_mode = sub
+        elif sub == "thinking" and len(argv) == 2 and argv[1] in {"on", "off"}:
+            enabled = argv[1] == "on"
+            _write_raw_config_leaf(config_path, ("display", "platforms", platform_key, "thinking_progress"), enabled)
+            _write_raw_config_leaf(config_path, ("display", "platforms", platform_key, "show_reasoning"), enabled)
+            return f"Thinking/reasoning for {platform_key}: {'on' if enabled else 'off'} (saved)"
+        elif sub == "status" and len(argv) == 1:
+            current_mode = resolve_display_setting(user_config, platform_key, "tool_progress", "all")
+            thinking = resolve_display_setting(user_config, platform_key, "thinking_progress", False)
+            return (f"{platform_key}: tool_progress={current_mode}, "
+                    f"thinking={'on' if thinking else 'off'}")
+        elif argv:
+            return _VERBOSE_USAGE
         else:
             current = resolve_display_setting(user_config, platform_key, "tool_progress", "all")
             new_mode = cycle[(cycle.index(current if current in cycle else "all") + 1) % len(cycle)]
         description = t(f"gateway.verbose.mode_{new_mode}")
         try:
             _write_raw_config_leaf(config_path, ("display", "platforms", platform_key, "tool_progress"), new_mode)
-            return f"{description}\n" + t("gateway.verbose.saved_suffix", platform=platform_key)
+            return (f"{description}\n" + t("gateway.verbose.saved_suffix", platform=platform_key)
+                    + "\n" + _VERBOSE_USAGE)
         except Exception as e:
             logger.warning("Failed to save tool_progress mode: %s", e)
             return f"{description}\n" + t("gateway.verbose.save_failed", error=e)
