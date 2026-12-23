@@ -972,11 +972,17 @@ class GatewaySlashCommandsMixin(
             gate_enabled = False
         if not gate_enabled:
             return t("gateway.verbose.not_enabled")
-        # Cycle mode (per-platform), reading the current effective mode via the resolver.
+        # Explicit mode wins; otherwise cycle, reading the current effective mode via the resolver.
         from gateway.display_config import resolve_display_setting
         cycle = ["off", "new", "all", "verbose", "log"]
-        current = resolve_display_setting(user_config, platform_key, "tool_progress", "all")
-        new_mode = cycle[(cycle.index(current if current in cycle else "all") + 1) % len(cycle)]
+        requested = (event.get_command_args() or "").strip().lower()
+        if requested in cycle:
+            new_mode = requested
+        elif requested:
+            return "Usage: /verbose [off|new|all|verbose|log]"
+        else:
+            current = resolve_display_setting(user_config, platform_key, "tool_progress", "all")
+            new_mode = cycle[(cycle.index(current if current in cycle else "all") + 1) % len(cycle)]
         description = t(f"gateway.verbose.mode_{new_mode}")
         try:
             _write_raw_config_leaf(config_path, ("display", "platforms", platform_key, "tool_progress"), new_mode)

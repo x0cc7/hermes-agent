@@ -1946,7 +1946,16 @@ class GatewayTurnMixin:
         _voice_mode = ""
         with suppress(Exception):
             _voice_mode = self._voice_mode.get(self._voice_key_for_source(source)) or ""
-        if _voice_reply_sent and _voice_mode in {"voice_only", "all"}:
+        _voice_delivered = bool(_voice_reply_sent)
+        if not _voice_delivered:
+            with suppress(Exception):
+                _mt = getattr(event, "message_type", None)
+                _voice_delivered = (
+                    getattr(_mt, "value", _mt) == "voice"
+                    and adapter is not None
+                    and bool(adapter._should_auto_tts_for_chat(event.source.chat_id))
+                )
+        if _voice_delivered and _voice_mode in {"voice_only", "all"}:
             # Voice-only chat: the audio is the reply. Deliver attachments, drop the text.
             if response and adapter and not agent_result.get("media_already_delivered"):
                 await self._deliver_media_from_response(response, event, adapter)

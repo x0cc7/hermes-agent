@@ -288,6 +288,21 @@ class GatewayVoiceMixin:
             channel_prompt=channel_prompt)
         await adapter.handle_message(event)
 
+    _AUTO_VOICE_MAX_CHARS = 1200
+
+    def _auto_voice_preferred(self, text: str) -> bool:
+        """``/voice on`` auto mode: speak short prose; keep code, tables, links and long replies as text."""
+        body = (text or "").strip()
+        if not body or len(body) > self._AUTO_VOICE_MAX_CHARS:
+            return False
+        if "```" in body:
+            return False
+        if any(line.strip().startswith("|") for line in body.splitlines()):
+            return False
+        if body.count("http://") + body.count("https://") >= 2:
+            return False
+        return True
+
     def _should_send_voice_reply(
         self, event: MessageEvent, response: str, agent_messages: list, already_sent: bool = False
     ) -> bool:
@@ -305,8 +320,9 @@ class GatewayVoiceMixin:
             adapter_auto_tts = bool(adapter._should_auto_tts_for_chat(chat_id))
         # ``voice.auto_tts`` (synced into the adapter at startup) is the fallback only when the
         # chat has no explicit mode; the chat-level all/voice_only/off choice takes precedence.
-        if not (voice_mode == "all" or (voice_mode == "voice_only" and is_voice_input)
-                or (voice_mode is None and adapter_auto_tts)):
+        if not (voice_mode == "all" or (
+                voice_mode == "voice_only" and (is_voice_input or self._auto_voice_preferred(response))
+        ) or (voice_mode is None and adapter_auto_tts)):
             logger.debug(
                 "Auto voice reply skipped: mode=%s adapter_auto_tts=%s chat=%s platform=%s",
                 voice_mode, adapter_auto_tts, chat_id, event.source.platform.value)
