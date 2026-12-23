@@ -1938,10 +1938,21 @@ class GatewayTurnMixin:
         _streaming_tts_done = adapter is not None and bool(
             getattr(adapter, "_streaming_tts_turn_completed", lambda *_a, **_k: False)(session_key, run_generation)
         )
+        _voice_reply_sent = False
         if not _streaming_tts_done and self._should_send_voice_reply(
             event, response, agent_messages, already_sent=bool(agent_result.get("already_sent")),
         ):
-            await self._send_voice_reply(event, response)
+            _voice_reply_sent = await self._send_voice_reply(event, response)
+        _voice_mode = ""
+        with suppress(Exception):
+            _voice_mode = self._voice_mode.get(self._voice_key_for_source(source)) or ""
+        if _voice_reply_sent and _voice_mode in {"voice_only", "all"}:
+            # Voice-only chat: the audio is the reply. Deliver attachments, drop the text.
+            if response and adapter and not agent_result.get("media_already_delivered"):
+                await self._deliver_media_from_response(response, event, adapter)
+            with suppress(Exception):
+                event._streamed_final_response = str(response or "")
+            return None
 
         # Streamed responses still need MEDIA: files delivered (chunks carry the tags verbatim). Never
         # skip when the agent failed: the error text is new content streaming didn't show.
